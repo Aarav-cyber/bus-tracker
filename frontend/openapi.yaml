@@ -1,0 +1,551 @@
+openapi: 3.0.3
+info:
+  title: Transport Tracker API
+  description: Real-time public transport tracking system API
+  version: 1.0.0
+  contact:
+    name: Transport Tracker API Support
+    email: support@transporttracker.com
+
+servers:
+  - url: http://localhost:5000/api
+    description: Development server
+
+tags:
+  - name: Authentication
+    description: User and driver authentication
+  - name: Routes
+    description: Route management and search
+  - name: Trackers
+    description: Bus tracking and location updates
+
+paths:
+  # Authentication Endpoints
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register new user or driver
+      description: Create a new user account with either 'user' or 'driver' role
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - email
+                - password
+              properties:
+                name:
+                  type: string
+                  example: "John Doe"
+                email:
+                  type: string
+                  format: email
+                  example: "john@example.com"
+                password:
+                  type: string
+                  minLength: 6
+                  example: "password123"
+                role:
+                  type: string
+                  enum: [user, driver]
+                  default: user
+                  example: "user"
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  token:
+                    type: string
+                  user:
+                    $ref: '#/components/schemas/User'
+        '400':
+          description: User already exists or validation error
+        '500':
+          description: Server error
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login user or driver
+      description: Authenticate user and return JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: "driver1@test.com"
+                password:
+                  type: string
+                  example: "123456"
+                role:
+                  type: string
+                  enum: [user, driver]
+                  example: "driver"
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  token:
+                    type: string
+                  user:
+                    $ref: '#/components/schemas/User'
+        '401':
+          description: Invalid credentials
+        '403':
+          description: Access denied - wrong role
+
+  /auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Get current user profile
+      description: Get authenticated user information
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+
+  # Routes Endpoints
+  /routes:
+    get:
+      tags:
+        - Routes
+      summary: Get all active routes
+      description: Retrieve all available bus routes
+      responses:
+        '200':
+          description: List of routes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Route'
+    
+    post:
+      tags:
+        - Routes
+      summary: Create new route
+      description: Create a new bus route (admin only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - stops
+              properties:
+                name:
+                  type: string
+                  example: "Mumbai → Pune Express"
+                description:
+                  type: string
+                  example: "Fast route connecting Mumbai to Pune"
+                stops:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/Stop'
+                fare:
+                  type: number
+                  example: 250
+                estimatedDuration:
+                  type: number
+                  description: Duration in minutes
+                  example: 120
+      responses:
+        '201':
+          description: Route created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '401':
+          description: Unauthorized
+        '500':
+          description: Server error
+
+  /routes/{id}:
+    get:
+      tags:
+        - Routes
+      summary: Get route by ID
+      description: Retrieve specific route details including all stops
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Route ID
+      responses:
+        '200':
+          description: Route details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Route'
+        '404':
+          description: Route not found
+
+  /routes/search/{from}/{to}:
+    get:
+      tags:
+        - Routes
+      summary: Search routes by locations
+      description: Find routes that connect from and to locations
+      parameters:
+        - name: from
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Starting location
+          example: "Vijayawada"
+        - name: to
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Destination location
+          example: "Guntur"
+      responses:
+        '200':
+          description: Matching routes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Route'
+
+  # Trackers Endpoints
+  /trackers/{routeId}:
+    get:
+      tags:
+        - Trackers
+      summary: Get active trackers for route
+      description: Get all buses currently active on a specific route
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Route ID
+      responses:
+        '200':
+          description: List of active trackers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Tracker'
+
+  /trackers:
+    post:
+      tags:
+        - Trackers
+      summary: Create tracker for driver
+      description: Create or update tracker for current driver
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - routeId
+              properties:
+                routeId:
+                  type: string
+                  description: Route ID to track
+                busNumber:
+                  type: string
+                  example: "AP29Z1234"
+      responses:
+        '201':
+          description: Tracker created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tracker'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Driver role required
+
+  /trackers/driver/me:
+    get:
+      tags:
+        - Trackers
+      summary: Get current driver's tracker
+      description: Get active tracker for authenticated driver
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Driver's active tracker
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tracker'
+        '401':
+          description: Unauthorized
+        '403':
+          description: Driver role required
+
+  /trackers/{id}/stop:
+    post:
+      tags:
+        - Trackers
+      summary: Stop tracking
+      description: Deactivate tracker for current driver
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Tracker ID
+      responses:
+        '200':
+          description: Tracking stopped successfully
+        '401':
+          description: Unauthorized
+        '404':
+          description: Tracker not found
+
+  /trackers/{id}/location:
+    put:
+      tags:
+        - Trackers
+      summary: Update tracker location
+      description: Update GPS location for driver's tracker
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Tracker ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - lat
+                - lng
+              properties:
+                lat:
+                  type: number
+                  format: float
+                  example: 16.5062
+                lng:
+                  type: number
+                  format: float
+                  example: 80.6480
+                speed:
+                  type: number
+                  format: float
+                  example: 45.5
+                heading:
+                  type: number
+                  format: float
+                  minimum: 0
+                  maximum: 360
+                  example: 180.5
+      responses:
+        '200':
+          description: Location updated successfully
+        '401':
+          description: Unauthorized
+        '404':
+          description: Tracker not found
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "60f7b3b3b3b3b3b3b3b3b3b3"
+        name:
+          type: string
+          example: "John Doe"
+        email:
+          type: string
+          format: email
+          example: "john@example.com"
+        role:
+          type: string
+          enum: [user, driver]
+          example: "user"
+
+    Stop:
+      type: object
+      properties:
+        name:
+          type: string
+          example: "Vijayawada Central"
+        lat:
+          type: number
+          format: float
+          example: 16.5062
+        lng:
+          type: number
+          format: float
+          example: 80.6480
+        order:
+          type: integer
+          example: 1
+
+    Route:
+      type: object
+      properties:
+        _id:
+          type: string
+          example: "60f7b3b3b3b3b3b3b3b3b3b3"
+        name:
+          type: string
+          example: "Vijayawada → Guntur Express"
+        description:
+          type: string
+          example: "Fast route connecting Vijayawada to Guntur"
+        stops:
+          type: array
+          items:
+            $ref: '#/components/schemas/Stop'
+        isActive:
+          type: boolean
+          example: true
+        fare:
+          type: number
+          example: 150
+        estimatedDuration:
+          type: integer
+          description: Duration in minutes
+          example: 90
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Location:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [Point]
+          example: "Point"
+        coordinates:
+          type: array
+          items:
+            type: number
+          example: [80.6480, 16.5062]
+        lat:
+          type: number
+          format: float
+          example: 16.5062
+        lng:
+          type: number
+          format: float
+          example: 80.6480
+
+    Tracker:
+      type: object
+      properties:
+        _id:
+          type: string
+          example: "60f7b3b3b3b3b3b3b3b3b3b3"
+        routeId:
+          type: string
+          example: "60f7b3b3b3b3b3b3b3b3b3b3"
+        driverId:
+          type: string
+          example: "60f7b3b3b3b3b3b3b3b3b3b3"
+        busNumber:
+          type: string
+          example: "AP29Z1234"
+        currentLocation:
+          $ref: '#/components/schemas/Location'
+        speed:
+          type: number
+          format: float
+          example: 45.5
+        heading:
+          type: number
+          format: float
+          example: 180.5
+        isActive:
+          type: boolean
+          example: true
+        lastUpdate:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [active, inactive, maintenance, off_duty]
+          example: "active"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
