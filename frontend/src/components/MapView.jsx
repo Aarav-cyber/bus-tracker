@@ -11,10 +11,14 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
 });
 
-// Custom bus icon
+// Active bus icon
 const busIcon = new L.Icon({
-  iconUrl: 'data:image/svg+xml;base64,' + btoa(`
-    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1f2937" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  iconUrl:
+    'data:image/svg+xml;base64,' +
+    btoa(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" 
+      viewBox="0 0 24 24" fill="none" stroke="#1f2937" 
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M8 6v6"/>
       <path d="M15 6v6"/>
       <path d="M2 12h19.6"/>
@@ -30,10 +34,33 @@ const busIcon = new L.Icon({
   popupAnchor: [0, -16],
 });
 
-// Stop icon
+// Inactive bus icon
+const inactiveBusIcon = new L.Icon({
+  iconUrl:
+    'data:image/svg+xml;base64,' +
+    btoa(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" 
+      viewBox="0 0 24 24" fill="#9ca3af" stroke="#6b7280" 
+      stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="6" width="18" height="12" rx="2" ry="2"/>
+      <circle cx="7" cy="18" r="2"/>
+      <circle cx="17" cy="18" r="2"/>
+      <line x1="8" y1="6" x2="8" y2="12"/>
+      <line x1="16" y1="6" x2="16" y2="12"/>
+    </svg>
+  `),
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+  popupAnchor: [0, -14],
+});
+
+// Stop icon (for bus stops)
 const stopIcon = new L.Icon({
-  iconUrl: 'data:image/svg+xml;base64,' + btoa(`
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="#3b82f6">
+  iconUrl:
+    'data:image/svg+xml;base64,' +
+    btoa(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" 
+      viewBox="0 0 24 24" fill="#3b82f6">
       <circle cx="12" cy="12" r="10"/>
     </svg>
   `),
@@ -48,7 +75,7 @@ const MapController = ({ route, trackers, selectedTracker }) => {
   useEffect(() => {
     if (route && route.stops.length > 0) {
       const bounds = L.latLngBounds(route.stops.map(stop => [stop.lat, stop.lng]));
-      
+
       // Include tracker positions in bounds
       if (trackers.length > 0) {
         trackers.forEach(tracker => {
@@ -57,7 +84,7 @@ const MapController = ({ route, trackers, selectedTracker }) => {
           }
         });
       }
-      
+
       map.fitBounds(bounds, { padding: [20, 20] });
     }
   }, [map, route, trackers]);
@@ -91,16 +118,11 @@ const MapView = ({ route, trackers, selectedTracker }) => {
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      
+
       <MapController route={route} trackers={trackers} selectedTracker={selectedTracker} />
 
       {/* Route polyline */}
-      <Polyline 
-        positions={routePath} 
-        color="#3b82f6" 
-        weight={4} 
-        opacity={0.7}
-      />
+      <Polyline positions={routePath} color="#3b82f6" weight={4} opacity={0.7} />
 
       {/* Bus stops */}
       {route.stops.map((stop, index) => (
@@ -115,35 +137,36 @@ const MapView = ({ route, trackers, selectedTracker }) => {
         </Marker>
       ))}
 
-      {/* Bus trackers */}
-      {trackers.map((tracker) => {
-        if (!tracker.currentLocation) return null;
-        
-        const isSelected = selectedTracker && selectedTracker._id === tracker._id;
-        
-        return (
-          <Marker
-            key={tracker._id}
-            position={[tracker.currentLocation.lat, tracker.currentLocation.lng]}
-            icon={busIcon}
-            zIndexOffset={isSelected ? 1000 : 0}
-          >
-            <Popup>
-              <div className="text-center">
-                <strong>Bus #{tracker.busNumber || 'Unknown'}</strong>
-                <br />
-                <span className="text-sm text-gray-600">
-                  Speed: {tracker.speed || 0} km/h
-                </span>
-                <br />
-                <span className="text-xs text-gray-500">
-                  Updated: {new Date(tracker.lastUpdate || Date.now()).toLocaleTimeString()}
-                </span>
-              </div>
-            </Popup>
-          </Marker>
-        );
-      })}
+      {/* Bus trackers - show only active trackers with a current location */}
+      {trackers
+        .filter(tracker => !!tracker.currentLocation)
+        .map((tracker) => {
+          const position = [tracker.currentLocation.lat, tracker.currentLocation.lng];
+          const isSelected = selectedTracker && selectedTracker._id === tracker._id;
+
+          return (
+            <Marker
+              key={tracker._id}
+              position={position}
+              icon={busIcon}
+              zIndexOffset={isSelected ? 1000 : 0}
+            >
+              <Popup>
+                <div className="text-center">
+                  <strong>Bus #{tracker.busNumber || 'Unknown'}</strong>
+                  <br />
+                  <span className="text-sm text-gray-600">
+                    Speed: {tracker.speed || 0} km/h
+                  </span>
+                  <br />
+                  <span className="text-xs text-gray-500">
+                    Updated: {new Date(tracker.lastUpdate || Date.now()).toLocaleTimeString()}
+                  </span>
+                </div>
+              </Popup>
+            </Marker>
+          );
+        })}
     </MapContainer>
   );
 };

@@ -3,7 +3,7 @@ const http = require('http');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const connectDB = require('./config/db');
-const socketHandler = require('./socket');
+const { initializeSocket } = require('./socket');
 
 // Load environment variables
 dotenv.config();
@@ -15,7 +15,7 @@ const app = express();
 const server = http.createServer(app);
 
 // Initialize Socket.IO
-socketHandler(server);
+initializeSocket(server);
 
 // Middleware
 app.use(cors({

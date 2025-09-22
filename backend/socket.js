@@ -2,6 +2,8 @@ const { Server } = require('socket.io');
 const jwt = require('jsonwebtoken');
 const Tracker = require('./models/Tracker');
 
+let ioInstance = null;
+
 const initializeSocket = (server) => {
   const io = new Server(server, {
     cors: {
@@ -11,16 +13,20 @@ const initializeSocket = (server) => {
     }
   });
 
+  ioInstance = io;
+
   // Socket authentication middleware
   io.use((socket, next) => {
     try {
       const token = socket.handshake.auth.token;
       if (!token) {
-        return next(new Error('Authentication error'));
+        // Allow guest (read-only) connections for public tracking
+        socket.user = { id: `guest:${socket.id}`, role: 'guest' };
+        return next();
       }
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      socket.user = decoded;
+      socket.user = decoded; // expected to include id and role
       next();
     } catch (err) {
       next(new Error('Authentication error'));
@@ -50,7 +56,7 @@ const initializeSocket = (server) => {
         }
 
         const { trackerId, location } = data;
-        
+
         // Update tracker in database
         const tracker = await Tracker.findByIdAndUpdate(
           trackerId,
@@ -87,4 +93,6 @@ const initializeSocket = (server) => {
   return io;
 };
 
-module.exports = initializeSocket;
+const getIO = () => ioInstance;
+
+module.exports = { initializeSocket, getIO };

@@ -18,23 +18,31 @@ const TrackerPage = () => {
     if (routeId) {
       fetchRouteData();
       fetchTrackers();
-      
+
       // Connect to socket for real-time updates
       const socket = socketService.connect();
-      
+
       if (socket) {
         // Join tracker room for this route
         socketService.joinRoute(routeId);
       }
-      
-      // Listen for location updates
+
+      // Listen for real-time updates
       socket.on('location:update', handleLocationUpdate);
-      
+      socket.on('tracker:stopped', handleTrackerStopped);
+
+      // Polling fallback in case socket events are missed
+      const pollId = setInterval(() => {
+        fetchTrackers();
+      }, 5000);
+
       return () => {
         if (socket) {
           socket.off('location:update', handleLocationUpdate);
+          socket.off('tracker:stopped', handleTrackerStopped);
           socketService.leaveRoute(routeId);
         }
+        clearInterval(pollId);
       };
     }
   }, [routeId]);
@@ -65,15 +73,25 @@ const TrackerPage = () => {
   };
 
   const handleLocationUpdate = (data) => {
-    setTrackers(prevTrackers => 
-      prevTrackers.map(tracker => 
-        tracker._id === data.trackerId 
-          ? { 
-              ...tracker, 
-              currentLocation: data.location,
-              lastUpdate: data.timestamp,
-              speed: data.speed
-            }
+    setTrackers(prevTrackers =>
+      prevTrackers.map(tracker =>
+        tracker._id === data.trackerId
+          ? {
+            ...tracker,
+            currentLocation: data.location,
+            lastUpdate: data.timestamp,
+            speed: data.speed
+          }
+          : tracker
+      )
+    );
+  };
+
+  const handleTrackerStopped = (data) => {
+    setTrackers(prevTrackers =>
+      prevTrackers.map(tracker =>
+        tracker._id === data.trackerId
+          ? { ...tracker, currentLocation: null, speed: 0 }
           : tracker
       )
     );
@@ -81,21 +99,21 @@ const TrackerPage = () => {
 
   const calculateETA = (tracker, userLocation) => {
     if (!tracker.currentLocation || !userLocation) return 'N/A';
-    
+
     // Simple distance calculation (in real app, use proper routing)
     const R = 6371; // Earth's radius in km
-    const dLat = (userLocation.lat - tracker.currentLocation.lat) * Math.PI/180;
-    const dLon = (userLocation.lng - tracker.currentLocation.lng) * Math.PI/180;
-    const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-            Math.cos(tracker.currentLocation.lat * Math.PI/180) * Math.cos(userLocation.lat * Math.PI/180) * 
-            Math.sin(dLon/2) * Math.sin(dLon/2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    const dLat = (userLocation.lat - tracker.currentLocation.lat) * Math.PI / 180;
+    const dLon = (userLocation.lng - tracker.currentLocation.lng) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(tracker.currentLocation.lat * Math.PI / 180) * Math.cos(userLocation.lat * Math.PI / 180) *
+      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     const distance = R * c;
-    
+
     // Estimate ETA based on average speed (30 km/h default)
     const avgSpeed = tracker.speed || 30;
     const eta = Math.round((distance / avgSpeed) * 60); // in minutes
-    
+
     return `${eta} min`;
   };
 
@@ -169,7 +187,7 @@ const TrackerPage = () => {
                 )}
               </div>
             </div>
-            
+
             <div className="h-96">
               <MapView
                 route={route}

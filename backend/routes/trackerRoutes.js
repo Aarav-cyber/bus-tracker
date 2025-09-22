@@ -1,5 +1,6 @@
 const express = require('express');
 const Tracker = require('../models/Tracker');
+const { getIO } = require('../socket');
 const { auth, driverAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -51,7 +52,7 @@ router.post('/', auth, driverAuth, async (req, res) => {
   try {
     console.log('Creating tracker with data:', req.body);
     console.log('User ID:', req.user._id);
-    
+
     const { routeId, busNumber } = req.body;
 
     // Check if driver already has active tracker
@@ -67,7 +68,7 @@ router.post('/', auth, driverAuth, async (req, res) => {
       existingTracker.busNumber = busNumber || existingTracker.busNumber;
       existingTracker.status = 'active';
       await existingTracker.save();
-      
+
       await existingTracker.populate('routeId', 'name stops');
       return res.json(existingTracker);
     }
@@ -84,10 +85,10 @@ router.post('/', auth, driverAuth, async (req, res) => {
     console.log('Tracker object created:', tracker);
     const savedTracker = await tracker.save();
     console.log('Tracker saved successfully:', savedTracker);
-    
+
     await savedTracker.populate('routeId', 'name stops');
     console.log('Tracker populated successfully');
-    
+
     res.status(201).json(savedTracker);
   } catch (error) {
     console.error('Create tracker error:', error);
@@ -114,6 +115,18 @@ router.post('/:id/stop', auth, driverAuth, async (req, res) => {
     tracker.status = 'off_duty';
     tracker.isActive = false;
     await tracker.save();
+
+    // Broadcast to clients in the route room to remove/hide marker
+    try {
+      const io = getIO();
+      if (io) {
+        io.to(`route:${tracker.routeId}`).emit('tracker:stopped', {
+          trackerId: tracker._id
+        });
+      }
+    } catch (emitErr) {
+      console.error('Failed to emit tracker:stopped:', emitErr);
+    }
 
     res.json({ message: 'Tracking stopped successfully' });
   } catch (error) {

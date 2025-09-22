@@ -8,26 +8,21 @@ class SocketService {
   connect() {
     if (!this.socket) {
       const token = localStorage.getItem('token');
-      if (!token) {
-        console.warn('No authentication token found');
-        return null;
+      const options = { withCredentials: true };
+      if (token) {
+        options.auth = { token };
       }
-      
-      this.socket = io('http://localhost:5000', {
-        auth: {
-          token: token
-        },
-        withCredentials: true
-      });
-      
+
+      this.socket = io('http://localhost:5000', options);
+
       this.socket.on('connect', () => {
         console.log('Connected to server');
       });
-      
+
       this.socket.on('disconnect', () => {
         console.log('Disconnected from server');
       });
-      
+
       this.socket.on('error', (error) => {
         console.error('Socket error:', error);
       });
@@ -60,6 +55,12 @@ class SocketService {
     }
   }
 
+  emitDriverStopped(data) {
+    if (this.socket) {
+      this.socket.emit('driver:stopped', data);
+    }
+  }
+
   onLocationUpdate(callback) {
     if (this.socket) {
       this.socket.on('location:update', callback);
@@ -69,6 +70,18 @@ class SocketService {
   offLocationUpdate(callback) {
     if (this.socket) {
       this.socket.off('location:update', callback);
+    }
+  }
+
+  onTrackerStopped(callback) {
+    if (this.socket) {
+      this.socket.on('tracker:stopped', callback);
+    }
+  }
+
+  offTrackerStopped(callback) {
+    if (this.socket) {
+      this.socket.off('tracker:stopped', callback);
     }
   }
 }

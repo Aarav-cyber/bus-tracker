@@ -1,38 +1,37 @@
-import React, { useState, useEffect } from 'react';
-import { Play, Square, MapPin, Clock, AlertCircle } from 'lucide-react';
-import { api } from '../utils/api';
-import { socketService } from '../utils/socket';
-import DriverPanel from '../components/DriverPanel';
+import React, { useState, useEffect } from "react";
+import { Play, Square, MapPin, Clock, AlertCircle } from "lucide-react";
+import { api } from "../utils/api";
+import { socketService } from "../utils/socket";
+import DriverPanel from "../components/DriverPanel";
 
 const DriverDashboard = () => {
   const [routes, setRoutes] = useState([]);
-  const [selectedRoute, setSelectedRoute] = useState('');
-  const [trackerId, setTrackerId] = useState('');
+  const [selectedRoute, setSelectedRoute] = useState("");
+  const [trackerId, setTrackerId] = useState("");
   const [isTracking, setIsTracking] = useState(false);
   const [currentLocation, setCurrentLocation] = useState(null);
   const [watchId, setWatchId] = useState(null);
-  const [error, setError] = useState('');
+  const [trackers, setTrackers] = useState([]); // NEW: separate trackers state
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchRoutes();
     fetchDriverData();
-    
+
     return () => {
-      if (watchId) {
-        navigator.geolocation.clearWatch(watchId);
-      }
+      if (watchId) navigator.geolocation.clearWatch(watchId);
       socketService.disconnect();
     };
   }, []);
 
   const fetchRoutes = async () => {
     try {
-      const response = await api.get('/routes');
+      const response = await api.get("/routes");
       setRoutes(response.data);
     } catch (error) {
-      console.error('Failed to fetch routes:', error);
-      setError('Failed to load routes');
+      console.error("Failed to fetch routes:", error);
+      setError("Failed to load routes");
     } finally {
       setLoading(false);
     }
@@ -40,92 +39,92 @@ const DriverDashboard = () => {
 
   const fetchDriverData = async () => {
     try {
-      const response = await api.get('/trackers/driver/me');
+      const response = await api.get("/trackers/driver/me");
       if (response.data) {
         setSelectedRoute(response.data.routeId);
         setTrackerId(response.data._id);
         setCurrentLocation(response.data.currentLocation);
+
+        // Initialize trackers state
+        setTrackers([{ ...response.data }]);
       }
     } catch (error) {
-      // Driver might not have an active tracker yet
-      console.log('No active tracker found');
+      console.log("No active tracker found");
     }
   };
 
   const startTracking = async () => {
-    if (!selectedRoute) {
-      setError('Please select a route first');
-      return;
-    }
-
-    if (!navigator.geolocation) {
-      setError('Geolocation is not supported by this browser');
-      return;
-    }
+    if (!selectedRoute) return setError("Please select a route first");
+    if (!navigator.geolocation) return setError("Geolocation not supported");
 
     try {
-      // Create or get tracker
-      const response = await api.post('/trackers', { routeId: selectedRoute });
+      // Create tracker
+      const response = await api.post("/trackers", { routeId: selectedRoute });
       setTrackerId(response.data._id);
 
-      // Connect to socket
+      // Connect socket
       const socket = socketService.connect();
-      if (!socket) {
-        setError('Failed to connect to server. Please check your authentication.');
-        return;
-      }
+      if (!socket) return setError("Failed to connect to server");
 
-      // Start watching position
+      // Start live tracking
       const id = navigator.geolocation.watchPosition(
         (position) => {
           const location = {
             lat: position.coords.latitude,
             lng: position.coords.longitude,
             speed: position.coords.speed || 0,
-            timestamp: new Date().toISOString()
+            timestamp: new Date().toISOString(),
           };
 
           setCurrentLocation(location);
 
-          // Emit location to server
+          // Update trackers state live
+          setTrackers(prev =>
+            prev.map(t =>
+              t._id === response.data._id ? { ...t, currentLocation: location } : t
+            )
+          );
+
+          // Emit to backend
           socketService.emitDriverLocation({
             trackerId: response.data._id,
-            location
+            location,
           });
         },
         (error) => {
-          console.error('Geolocation error:', error);
-          setError('Failed to get your location');
+          console.error("Geolocation error:", error);
+          setError("Failed to get your location");
         },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 10000,
-          timeout: 15000
-        }
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 1500 }
       );
 
       setWatchId(id);
       setIsTracking(true);
-      setError('');
-
+      setError("");
     } catch (error) {
-      console.error('Failed to start tracking:', error);
-      setError('Failed to start tracking');
+      console.error("Failed to start tracking:", error);
+      setError("Failed to start tracking");
     }
   };
 
   const stopTracking = async () => {
-    if (watchId) {
-      navigator.geolocation.clearWatch(watchId);
-      setWatchId(null);
-    }
+    if (watchId) navigator.geolocation.clearWatch(watchId);
+    setWatchId(null);
 
     try {
       if (trackerId) {
         await api.post(`/trackers/${trackerId}/stop`);
+        socketService.emitDriverStopped({ trackerId });
+
+        // Mark tracker as inactive for map updates
+        setTrackers(prev =>
+          prev.map(t =>
+            t._id === trackerId ? { ...t, currentLocation: null } : t
+          )
+        );
       }
     } catch (error) {
-      console.error('Failed to stop tracking:', error);
+      console.error("Failed to stop tracking:", error);
     }
 
     setIsTracking(false);
@@ -144,7 +143,9 @@ const DriverDashboard = () => {
     <div className="max-w-4xl mx-auto">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-gray-900 mb-2">Driver Dashboard</h1>
-        <p className="text-gray-600">Manage your route and share live location updates</p>
+        <p className="text-gray-600">
+          Manage your route and share live location updates
+        </p>
       </div>
 
       {error && (
@@ -205,9 +206,9 @@ const DriverDashboard = () => {
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-medium text-gray-700">Status</span>
                 <div className="flex items-center">
-                  <div className={`w-2 h-2 rounded-full mr-2 ${isTracking ? 'bg-green-500' : 'bg-gray-400'}`}></div>
-                  <span className={`text-sm font-medium ${isTracking ? 'text-green-600' : 'text-gray-500'}`}>
-                    {isTracking ? 'Tracking Active' : 'Tracking Stopped'}
+                  <div className={`w-2 h-2 rounded-full mr-2 ${isTracking ? "bg-green-500" : "bg-gray-400"}`}></div>
+                  <span className={`text-sm font-medium ${isTracking ? "text-green-600" : "text-gray-500"}`}>
+                    {isTracking ? "Tracking Active" : "Tracking Stopped"}
                   </span>
                 </div>
               </div>
@@ -216,15 +217,11 @@ const DriverDashboard = () => {
                 <div className="text-sm text-gray-600">
                   <div className="flex items-center mb-1">
                     <MapPin className="h-4 w-4 mr-1" />
-                    <span>
-                      {currentLocation.lat.toFixed(6)}, {currentLocation.lng.toFixed(6)}
-                    </span>
+                    <span>{currentLocation.lat.toFixed(6)}, {currentLocation.lng.toFixed(6)}</span>
                   </div>
                   <div className="flex items-center">
                     <Clock className="h-4 w-4 mr-1" />
-                    <span>
-                      Last update: {new Date(currentLocation.timestamp).toLocaleTimeString()}
-                    </span>
+                    <span>Last update: {new Date(currentLocation.timestamp).toLocaleTimeString()}</span>
                   </div>
                 </div>
               )}
@@ -238,6 +235,7 @@ const DriverDashboard = () => {
           routes={routes}
           isTracking={isTracking}
           currentLocation={currentLocation}
+          trackers={trackers} // pass trackers for map & panel
         />
       </div>
     </div>
